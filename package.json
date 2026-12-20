@@ -1,0 +1,23 @@
+{
+  "name": "workflow-validator-action",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Validate GitHub Actions workflows with the official language service",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check-dist": "node scripts/build.mjs --check",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@actions/languageservice": "0.3.62",
+    "vscode-languageserver-textdocument": "1.0.12"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

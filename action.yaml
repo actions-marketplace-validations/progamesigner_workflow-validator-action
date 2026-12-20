@@ -1,0 +1,27 @@
+name: Workflow Validator
+
+description: Validate GitHub Actions workflows with the official GitHub Actions language service
+
+author: progamesigner
+
+branding:
+  color: blue
+  icon: check-circle
+
+inputs:
+  fail-on-warnings:
+    default: 'false'
+    description: Fail when validation produces warnings
+    required: false
+
+outputs:
+  errors:
+    description: Number of validation errors
+  files-checked:
+    description: Number of workflow files checked
+  warnings:
+    description: Number of validation warnings
+
+runs:
+  main: dist/index.js
+  using: node24

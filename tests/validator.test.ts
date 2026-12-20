@@ -1,22 +1,28 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, symlink, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { test } from 'node:test';
-import { diagnosticLevel } from '../src/diagnostics.js';
+import { after, test } from 'node:test';
+import { buildPackage } from '../scripts/build.ts';
+import { diagnosticLevel } from '../src/diagnostics.ts';
 
-const bundle = new URL('../dist/index.js', import.meta.url).pathname;
+const staging = await mkdtemp(path.join(os.tmpdir(), 'validator-package-'));
+await buildPackage(staging);
+const bundle = path.join(staging, 'dist/index.js');
 const base = 'on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n    - run: echo OK\n';
-async function fixture(files = { 'valid.yaml': base }) {
+const temporary: string[] = [staging];
+after(async () => { await Promise.all(temporary.map(root => rm(root, { recursive: true, force: true }))); });
+async function fixture(files: Record<string, string> = { 'valid.yaml': base }) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'validator-test-'));
+  temporary.push(root);
   await mkdir(path.join(root, '.github/workflows'), { recursive: true });
   for (const [name, content] of Object.entries(files)) {
     await writeFile(path.join(root, '.github/workflows', name), content);
   }
   return root;
 }
-async function run(root, input = 'false') {
+async function run(root: string, input = 'false') {
   const output = path.join(root, 'output');
   await writeFile(output, '');
   const child = spawnSync(process.execPath, [bundle], {
@@ -96,6 +102,7 @@ test('symlinks cannot read outside workspace at file or directory level', async 
   assert.equal(result.status, 1);
   assert.match(result.stdout, /Path escapes the workspace/);
   const directoryRoot = await mkdtemp(path.join(os.tmpdir(), 'validator-dir-'));
+  temporary.push(directoryRoot);
   await symlink(path.join(outside, '.github'), path.join(directoryRoot, '.github'));
   assert.equal((await run(directoryRoot)).status, 1);
 });
@@ -115,7 +122,7 @@ test('language service logged exceptions fail instead of returning a false pass'
   const mockBundle = path.join(root, 'mock.mjs');
   await build({
     bundle: true,
-    entryPoints: [new URL('../src/index.js', import.meta.url).pathname],
+    entryPoints: [new URL('../src/index.ts', import.meta.url).pathname],
     format: 'esm',
     outfile: mockBundle,
     platform: 'node',
@@ -139,4 +146,35 @@ test('language service logged exceptions fail instead of returning a false pass'
   });
   assert.equal(result.status, 1);
   assert.match(result.stdout, /::error .*Language service: Unhandled error/);
+});
+
+test('notice severity and missing environment or unwritable outputs are handled', async () => {
+  assert.equal(diagnosticLevel({ severity: 2 }), 'warning');
+  assert.equal(diagnosticLevel({ severity: 3 }), 'notice');
+  assert.equal(diagnosticLevel({ severity: 4 }), 'notice');
+  const missing = spawnSync(process.execPath, [bundle], { encoding: 'utf8', env: {} });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stdout, /GITHUB_WORKSPACE is required/);
+  const root = await fixture();
+  const output = spawnSync(process.execPath, [bundle], {
+    encoding: 'utf8', env: { GITHUB_WORKSPACE: root, GITHUB_OUTPUT: root },
+  });
+  assert.equal(output.status, 1);
+  assert.match(output.stdout, /Cannot write outputs/);
+});
+
+test('non-files and reusable symlink escapes fail without suppressing local errors', async () => {
+  const root = await fixture({
+    'remote.yaml': 'on: push\njobs:\n  call:\n    uses: owner/repo/.github/workflows/a.yaml@v1\n',
+    'caller.yaml': 'on: push\njobs:\n  call:\n    uses: ./.github/workflows/link.yaml\n',
+  });
+  const outside = await fixture();
+  await symlink(path.join(outside, '.github/workflows/valid.yaml'),
+    path.join(root, '.github/workflows/link.yaml'));
+  await mkdir(path.join(root, '.github/workflows/directory.yaml'));
+  const result = await run(root);
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /Workflow is not a regular file/);
+  assert.match(result.stdout, /Path escapes the workspace/);
+  assert.match(result.stdout, /Unable to find reusable workflow/);
 });

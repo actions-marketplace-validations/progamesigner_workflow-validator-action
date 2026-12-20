@@ -26,7 +26,7 @@ This JavaScript action runs on Node.js 24 using the runner's bundled runtime. Yo
 
 ## What it checks
 
-The action validates every `.yml` and `.yaml` file directly inside `.github/workflows/`, in a sorted, deduplicated list. It fails if it finds no workflow files.
+The action validates every `.yml` and `.yaml` file directly inside `.github/workflows/`, in sorted order. It fails if it finds no workflow files.
 
 The bundled language service checks workflow structure, expression syntax, and context references. Local reusable workflow references, such as `./.github/workflows/build.yaml`, are resolved from the checkout. File access stays inside the workspace, including when resolving symlinks.
 
@@ -58,6 +58,49 @@ Errors and warnings produce annotations with file and line locations. Errors alw
 - Shell scripts, action implementation code, and runtime expression values are not evaluated. Use other tools for shell linting and security analysis.
 - Only files directly inside `.github/workflows/` are selected. Files in nested directories and action metadata files are outside this action's scope.
 
+## Development and releases
+
+Use Node.js 24 and npm. Source, tests, and scripts are TypeScript; Node runs tests
+and scripts directly. TypeScript checks all three directories with strict mode.
+
+```sh
+npm ci --ignore-scripts
+npm run typecheck
+npm test
+npm run build
+```
+
+The build writes a standalone action and dependency notices to ignored `.build/`.
+CI tests that package with `uses: ./.build`. Development branches and ordinary PRs
+contain no `dist/`; consumers must use a release tag or its commit SHA.
+
+To prepare a release, first merge the desired `package.json` version and lockfile
+onto main. Run the checks above, then review the exact clean main SHA. Configure
+Git commit and tag signing before preparing the release:
+
+```sh
+npm run release:prepare -- <full-main-SHA>
+```
+
+This command requires a clean main checkout at that SHA and reads `X.Y.Z` from
+`package.json`. It installs the lockfile, type-checks, builds, and smoke-tests in a
+temporary checkout. It creates a signed release commit in the original repository,
+parented by the supplied main SHA, adding `dist/index.js` and
+`THIRD_PARTY_NOTICES`. A local `release/vX.Y.Z` branch preserves the commit after
+temporary files are removed. Main and its index remain unchanged.
+
+Review the printed commit and notices, then create a signed tag and publish it
+explicitly using the commands printed by the script:
+
+```sh
+git tag -s vX.Y.Z <release-commit-SHA> -m vX.Y.Z
+git push origin refs/tags/vX.Y.Z
+```
+
+Preparation creates no tag and pushes nothing. Existing local release tags or
+release branches are rejected; never force, move, or reuse a published tag. Check
+remote tags before publishing. Do not merge release commits back into main.
+
 ## License
 
-[MIT](LICENSE). Bundled dependency licenses are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES). Maintained by progamesigner; this action is not affiliated with or endorsed by GitHub.
+[MIT](LICENSE). Release commits include bundled dependency licenses in `THIRD_PARTY_NOTICES`. Maintained by progamesigner; this action is not affiliated with or endorsed by GitHub.

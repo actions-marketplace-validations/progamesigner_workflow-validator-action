@@ -18,7 +18,10 @@ jobs:
       with:
         cache: npm
         node-version: '24'
+    - if: github.ref_type != 'tag'
+      run: test -z "$(git ls-files dist)"
     - run: npm ci --ignore-scripts
-    - run: npm run check-dist
+    - run: npm run typecheck
     - run: npm test
-    - uses: ./
+    - run: npm run build
+    - uses: ./.build
